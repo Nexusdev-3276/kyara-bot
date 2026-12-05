@@ -5,7 +5,8 @@
   "type": "module",
   "main": "kyara-bot.mjs",
   "scripts": {
-    "start": "node kyara-bot.mjs"
+    "start": "node kyara-bot.mjs",
+    "multi": "node run-accounts.mjs"
   },
   "engines": {
     "node": ">=20"
