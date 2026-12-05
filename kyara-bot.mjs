@@ -487,7 +487,203 @@ async function sellDuplicates() {
   }
 }
 
+/* ------------------------- Main du jour (mini-jeu) ------------------------- */
+
+// Le jeu « Main du jour » (/jouer/main-du-jour) est verifie cote serveur :
+// on lui renvoie le journal complet des actions (poses / defausses) et il
+// rejoue la partie avec le paquet du jour. On rejoue donc la meme partie en
+// local (decks + regles ci-dessous), en choisissant la meilleure combinaison.
+const DAILY_ENABLED = String(process.env.DAILY || "true") !== "false";
+const RARITY_ORDER = ["C", "U", "R", "E", "L", "M"];
+const COMBO_SCORE = {
+  five: { chips: 120, mult: 12 },
+  sflush: { chips: 100, mult: 8 },
+  four: { chips: 60, mult: 7 },
+  flush: { chips: 45, mult: 5 },
+  full: { chips: 40, mult: 4 },
+  straight: { chips: 30, mult: 3 },
+  three: { chips: 30, mult: 3 },
+  two: { chips: 20, mult: 2 },
+  pair: { chips: 10, mult: 2 },
+  high: { chips: 5, mult: 1 },
+};
+
+let cardMetaCache = null;
+let cardMetaAt = 0;
+
+async function getCardMeta() {
+  if (cardMetaCache && Date.now() - cardMetaAt < 6 * 3600 * 1000) return cardMetaCache;
+  const [chars, fams] = await Promise.all([api("/api/characters"), api("/api/play/families")]);
+  const arr = Array.isArray(chars) ? chars : (chars && chars.characters) || [];
+  const map = new Map();
+  for (const c of arr) {
+    map.set(c.id, { id: c.id, name: c.name, series: c.series, rarity: c.rarity, pow: Number(c.pow) || 0, family: fams[c.series] });
+  }
+  cardMetaCache = map;
+  cardMetaAt = Date.now();
+  return map;
+}
+
+function evalCombo(cards) {
+  if (!cards.length || cards.length > 5) return null;
+  const bySeries = new Map();
+  for (const c of cards) {
+    if (!bySeries.has(c.series)) bySeries.set(c.series, []);
+    bySeries.get(c.series).push(c);
+  }
+  const groups = [...bySeries.values()].sort((a, b) => b.length - a.length);
+  const sizes = groups.map((g) => g.length);
+  const cands = [["high", [cards.reduce((a, b) => (b.pow > a.pow ? b : a))]]];
+  if (sizes[0] >= 2) cands.push(["pair", groups[0].slice(0, 2)]);
+  if ((sizes[1] || 0) >= 2) cands.push(["two", [...groups[0].slice(0, 2), ...groups[1].slice(0, 2)]]);
+  if (sizes[0] >= 3) cands.push(["three", groups[0].slice(0, 3)]);
+  if (sizes[0] >= 4) cands.push(["four", groups[0].slice(0, 4)]);
+  if (cards.length === 5) {
+    if (sizes[0] === 5) cands.push(["five", [...cards]]);
+    if (sizes[0] === 3 && sizes[1] === 2) cands.push(["full", [...cards]]);
+    const idx = cards.map((c) => RARITY_ORDER.indexOf(c.rarity)).sort((a, b) => a - b);
+    const consec = idx.every((v, i) => v === idx[0] + i);
+    const sameFamily = new Set(cards.map((c) => c.family)).size === 1;
+    if (consec && sameFamily) cands.push(["sflush", [...cards]]);
+    if (consec) cands.push(["straight", [...cards]]);
+    if (sameFamily) cands.push(["flush", [...cards]]);
+  }
+  let best = null;
+  for (const [kind, set] of cands) {
+    const base = COMBO_SCORE[kind];
+    const bonus = set.reduce((s, x) => s + Math.round(x.pow / 10), 0);
+    const points = (base.chips + bonus) * base.mult;
+    if (!best || points > best.points) best = { kind, cards: set, chips: base.chips, bonus, mult: base.mult, points };
+  }
+  return best;
+}
+
+function bestPose(hand) {
+  let best = null;
+  const n = hand.length;
+  for (let a = 0; a < n - 4; a++) {
+    for (let b = a + 1; b < n - 3; b++) {
+      for (let c = b + 1; c < n - 2; c++) {
+        for (let d = c + 1; d < n - 1; d++) {
+          for (let e = d + 1; e < n; e++) {
+            const sel = [hand[a], hand[b], hand[c], hand[d], hand[e]];
+            const r = evalCombo(sel);
+            if (r && (!best || r.points > best.r.points)) best = { sel, r };
+          }
+        }
+      }
+    }
+  }
+  return best;
+}
+
+function allSubsets(arr, maxK) {
+  const out = [];
+  const walk = (i, cur) => {
+    if (cur.length) out.push([...cur]);
+    if (cur.length === maxK) return;
+    for (let k = i; k < arr.length; k++) { cur.push(arr[k]); walk(k + 1, cur); cur.pop(); }
+  };
+  walk(0, []);
+  return out;
+}
+
+function planDailyHand(deckCards) {
+  let hand = deckCards.slice(0, 8);
+  let pile = deckCards.slice(8);
+  let discards = 3;
+  let poses = 4;
+  const actions = [];
+  const details = [];
+  let total = 0;
+
+  while (poses > 0 && hand.length >= 5) {
+    let best = bestPose(hand);
+    if (!best) break;
+
+    const weak = ["high", "pair", "two", "three"].includes(best.r.kind) || best.r.points < 220;
+    if (discards > 0 && weak) {
+      let pick = null;
+      for (const drop of allSubsets(hand, 5)) {
+        if (drop.length >= hand.length) continue;
+        const kept = hand.filter((c) => !drop.some((d) => d.id === c.id));
+        const next = [...kept, ...pile.slice(0, drop.length)];
+        if (next.length < 5) continue;
+        const p = bestPose(next);
+        if (p && (!pick || p.r.points > pick.score)) pick = { drop, score: p.r.points };
+      }
+      if (pick && pick.score > best.r.points + 40) {
+        actions.push({ t: "d", ids: pick.drop.map((c) => c.id) });
+        details.push(`defausse ${pick.drop.length}`);
+        hand = hand.filter((c) => !pick.drop.some((d) => d.id === c.id)).concat(pile.slice(0, pick.drop.length));
+        pile = pile.slice(pick.drop.length);
+        discards--;
+        best = bestPose(hand) || best;
+      }
+    }
+
+    actions.push({ t: "p", ids: best.sel.map((c) => c.id) });
+    details.push(`${best.r.kind} +${best.r.points}`);
+    total += best.r.points;
+    hand = hand.filter((c) => !best.sel.some((s) => s.id === c.id));
+    const need = Math.max(0, 8 - hand.length);
+    hand = hand.concat(pile.slice(0, need));
+    pile = pile.slice(need);
+    poses--;
+  }
+
+  return { actions, total, details };
+}
+
+async function runDailyHand() {
+  if (!DAILY_ENABLED) return null;
+
+  let daily = null;
+  try {
+    daily = await api("/api/play/daily");
+  } catch (e) {
+    log("Main du jour: paquet indisponible -", e.message);
+    return null;
+  }
+  if (!daily || !Array.isArray(daily.deck) || daily.deck.length < 13) return null;
+
+  let mine = null;
+  try { mine = await api("/api/play/daily/me"); } catch { mine = null; }
+  if (mine && mine.day && mine.day === daily.day) {
+    log(`Main du jour: deja jouee (${Number(mine.score || 0)} pts, ${Number(mine.stars || 0)} etoile(s)).`);
+    return null;
+  }
+
+  const meta = await getCardMeta();
+  const deckCards = daily.deck.map((id) => meta.get(id)).filter(Boolean);
+  if (deckCards.length < 13) return null;
+
+  const plan = planDailyHand(deckCards);
+  if (!plan.actions.length) return null;
+
+  try {
+    const res = await api("/api/play/daily", { method: "POST", body: { actions: plan.actions } });
+    const score = Number((res && res.score) ?? plan.total);
+    const stars = Number((res && res.stars) ?? 0);
+    const tickets = Number((res && res.tickets) ?? 0);
+    if (res && res.kept) {
+      log(`Main du jour: ${score} pts, ${stars} etoile(s), +${tickets} ticket(s) [${plan.details.join(", ")}]`);
+    } else {
+      log(`Main du jour: deja jouee aujourd hui (score ${score}).`);
+    }
+    return { score, stars, tickets, kept: !!(res && res.kept) };
+  } catch (e) {
+    if (/dej[a-z]*s*jou|already/i.test(String(e.message))) {
+      log("Main du jour: deja jouee aujourd hui.");
+      return null;
+    }
+    log("Main du jour: echec -", e.message);
+    return null;
+  }
+}
+
 /* ---------------------------- Arcade (tickets) ---------------------------- */
+
 
 // L’arcade donne des tickets (2 par etoile, 60/jour) et sa boutique les
 // echange contre des boosters / packs dores / packs d’arcade. Les jeux
@@ -688,6 +884,12 @@ async function tick() {
     await runQuests();
   } catch (e) {
     log("Quetes: echec", e.message);
+  }
+
+  try {
+    await runDailyHand();
+  } catch (e) {
+    log("Main du jour: echec", e.message);
   }
 
   try {

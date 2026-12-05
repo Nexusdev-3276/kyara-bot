@@ -55,6 +55,27 @@ node run-accounts.mjs
 # Ctrl+B puis D pour detacher ; tmux attach -t kyara pour revenir
 ```
 
+## Main du jour (mini-jeu) automatique
+
+`/jouer/main-du-jour` est un jeu de combinaisons : 8 cartes en main, 4 poses de
+5 cartes, 3 defausses, avec un paquet de 48 cartes fourni par l’API. Le serveur
+rejoue le journal d’actions renvoye (`{actions:[{t:"p",ids:[...]},{t:"d",ids:[...]}]}`)
+et attribue les etoiles (2 tickets par etoile, plafond 60 tickets/jour).
+
+Le bot refait la meme partie en local avec les vraies regles (series, rarete,
+genre, `pow`, baremes des combinaisons), choisit la meilleure pose et utilise ses
+defausses quand cela augmente le score. Il envoie ensuite le journal complet.
+
+Exemple de log :
+
+```
+Main du jour: 1513 pts, 3 etoile(s), +16 ticket(s)
+Arcade: boosters-5 (-30 tickets, 5 booster(s)) | tickets 41 -> 11 | jour 16/60
+```
+
+Le jeu etant journalier, les passages suivants affichent `Main du jour: deja jouee`.
+Desactivation : `DAILY=false node run-accounts.mjs`.
+
 ## Arcade : tickets -> boosters gratuits
 
 Les mini-jeux de `/jouer` (main du jour, kyara-21, memoire, quiz) tournent sur le
