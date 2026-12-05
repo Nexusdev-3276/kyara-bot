@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Kyara Farm — auto mini-jeux</title>
+<style>
+  :root{
+    --bg:#07080d; --panel:#0f1220; --line:rgba(255,255,255,.08);
+    --text:#e9edf7; --muted:#8b95ad; --muted2:#64708c;
+    --violet:#8b5cf6; --cyan:#22d3ee; --emerald:#34d399; --amber:#fbbf24; --rose:#fb7185;
+    --radius:18px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%}
+  body{
+    background:var(--bg); color:var(--text); overflow-x:hidden;
+    font:15px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .glow{position:fixed;border-radius:50%;filter:blur(130px);pointer-events:none;z-index:0}
+  .g1{width:560px;height:560px;background:#6d28d9;top:-200px;left:-140px;opacity:.30}
+  .g2{width:520px;height:520px;background:#0891b2;bottom:-240px;right:-160px;opacity:.22}
+
+  .top{
+    position:sticky; top:0; z-index:30; display:flex; align-items:center; gap:18px;
+    padding:14px 26px; background:rgba(7,8,13,.75); backdrop-filter:blur(16px);
+    border-bottom:1px solid var(--line);
+  }
+  .brand{display:flex;align-items:center;gap:13px;margin-right:auto}
+  .logo{
+    width:42px;height:42px;border-radius:13px;display:grid;place-items:center;font-weight:800;font-size:19px;
+    background:linear-gradient(140deg,#8b5cf6,#22d3ee); color:#0a0b10;
+    box-shadow:0 10px 30px -12px rgba(139,92,246,.9), inset 0 1px 0 rgba(255,255,255,.35);
+  }
+  .brand h1{margin:0;font-size:17px;letter-spacing:.2px}
+  .brand p{margin:1px 0 0;font-size:11.5px;color:var(--muted2);letter-spacing:.04em;text-transform:uppercase}
+  .pill{
+    display:inline-flex;align-items:center;gap:9px;padding:8px 15px;border-radius:999px;
+    border:1px solid var(--line);background:rgba(255,255,255,.04);font-size:13px;font-weight:600;
+    transition:border-color .3s, background .3s;
+  }
+  .pill .dot{width:8px;height:8px;border-radius:50%;background:var(--muted2);transition:.3s}
+  .pill.on{border-color:rgba(52,211,153,.45);background:rgba(52,211,153,.10);color:#a7f3d0}
+  .pill.on .dot{background:var(--emerald);box-shadow:0 0 0 4px rgba(52,211,153,.18);animation:pulse 1.8s infinite}
+  .pill.busy{border-color:rgba(251,191,36,.45);background:rgba(251,191,36,.10);color:#fde68a}
+  .pill.busy .dot{background:var(--amber);box-shadow:0 0 0 4px rgba(251,191,36,.16);animation:pulse 1.2s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+
+  .actions{display:flex;gap:9px;flex-wrap:wrap}
+  .btn{
+    border:1px solid var(--line); background:rgba(255,255,255,.05); color:var(--text);
+    padding:10px 17px; border-radius:12px; font:inherit; font-weight:600; font-size:13.5px; cursor:pointer;
+    transition:transform .12s, background .2s, border-color .2s, box-shadow .2s; white-space:nowrap;
+  }
+  .btn:hover{background:rgba(255,255,255,.09);transform:translateY(-1px)}
+  .btn:active{transform:translateY(0) scale(.985)}
+  .btn:disabled{opacity:.38;cursor:not-allowed;transform:none}
+  .btn.primary{
+    background:linear-gradient(140deg,#8b5cf6,#6366f1); border-color:transparent; color:#fff;
+    box-shadow:0 12px 30px -14px rgba(139,92,246,.95);
+  }
+  .btn.primary:hover{background:linear-gradient(140deg,#9d74f8,#7275f5)}
+  .btn.danger{border-color:rgba(251,113,133,.35);background:rgba(251,113,133,.10);color:#fecdd3}
+  .btn.danger:hover{background:rgba(251,113,133,.18)}
+  .mini{border:0;background:transparent;color:var(--muted2);font:inherit;font-size:12px;cursor:pointer;padding:4px 8px;border-radius:8px}
+  .mini:hover{background:rgba(255,255,255,.06);color:var(--text)}
+
+  main{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,1fr) 430px;gap:20px;padding:22px 26px 44px;max-width:1560px;margin:0 auto}
+  .col{min-width:0}
+  .right{position:sticky;top:84px;height:fit-content}
+  .card{
+    border:1px solid var(--line); border-radius:var(--radius);
+    background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.012));
+    box-shadow:0 26px 50px -40px #000;
+  }
+
+  .banner{display:flex;align-items:center;gap:20px;padding:18px 20px;margin-bottom:18px}
+  .ring{position:relative;width:74px;height:74px;flex:0 0 auto}
+  .ring svg{transform:rotate(-90deg);width:74px;height:74px}
+  .ring circle{fill:none;stroke-width:3.2}
+  .ring .track{stroke:rgba(255,255,255,.08)}
+  .ring .bar{stroke:url(#grad);stroke-linecap:round;stroke-dasharray:113.1;stroke-dashoffset:113.1;transition:stroke-dashoffset .4s linear}
+  .ringval{position:absolute;inset:0;display:grid;place-items:center;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.02em}
+  .bannerinfo{min-width:0;flex:1}
+  .bantitle{font-size:15.5px;font-weight:700;letter-spacing:.1px}
+  .bansub{font-size:12.5px;color:var(--muted);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .banstats{display:flex;gap:22px;padding-left:6px}
+  .banstats div{text-align:right}
+  .banstats b{display:block;font-size:19px;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+  .banstats span{font-size:10.5px;color:var(--muted2);text-transform:uppercase;letter-spacing:.09em}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:16px}
+  .acc{padding:18px;animation:rise .45s cubic-bezier(.2,.8,.3,1)}
+  @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+  .acchead{display:flex;align-items:center;gap:11px;margin-bottom:15px}
+  .avatar{
+    width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-weight:800;font-size:14px;
+    background:rgba(139,92,246,.16);color:#c4b5fd;border:1px solid rgba(139,92,246,.3);
+  }
+  .acc.ok .avatar{background:rgba(52,211,153,.14);color:#a7f3d0;border-color:rgba(52,211,153,.3)}
+  .acc.err .avatar{background:rgba(251,113,133,.14);color:#fecdd3;border-color:rgba(251,113,133,.32)}
+  .accmeta{min-width:0;flex:1}
+  .accname{font-weight:700;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .accsub{font-size:11.5px;color:var(--muted2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chip{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:5px 9px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+  .chip.ok{color:#a7f3d0;border-color:rgba(52,211,153,.35);background:rgba(52,211,153,.10)}
+  .chip.err{color:#fecdd3;border-color:rgba(251,113,133,.35);background:rgba(251,113,133,.10)}
+  .chip.run{color:#fde68a;border-color:rgba(251,191,36,.35);background:rgba(251,191,36,.12);animation:pulse 1.4s infinite}
+
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+  .stat{background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.05);border-radius:12px;padding:10px 12px;min-width:0}
+  .stat span{display:block;font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted2);margin-bottom:3px}
+  .stat b{font-size:16.5px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+  .stat i{display:block;font-style:normal;font-size:11px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .stat b span,.stars span{display:inline}
+  .stars{color:var(--amber);letter-spacing:1px;white-space:nowrap}
+  .stardim{color:rgba(251,191,36,.22)}
+  .accfoot{display:flex;align-items:center;gap:10px;margin-top:13px}
+  .accfoot .when{font-size:11.5px;color:var(--muted2);margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .empty{padding:44px 24px;text-align:center;color:var(--muted)}
+  .empty b{display:block;color:var(--text);margin-bottom:6px;font-size:15px}
+
+  .logwrap{display:flex;flex-direction:column;overflow:hidden}
+  .loghead{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line);font-size:12.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+  .loghead .mini{margin-left:auto}
+  .log{height:calc(100vh - 210px);min-height:340px;overflow:auto;padding:10px 8px;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;scrollbar-width:thin}
+  .log::-webkit-scrollbar{width:9px}
+  .log::-webkit-scrollbar-thumb{background:rgba(255,255,255,.10);border-radius:9px}
+  .line{padding:3px 9px;border-radius:8px;color:#b9c2d6;word-break:break-word;animation:fade .25s ease both}
+  @keyframes fade{from{opacity:0}to{opacity:1}}
+  .line:hover{background:rgba(255,255,255,.04)}
+  .line .t{color:#4d5872;margin-right:6px}
+  .line .lb{color:#7c8bb0;margin-right:6px}
+  .line.err{color:#fda4af;background:rgba(251,113,133,.06)}
+  .line.good{color:#a7f3d0}
+  .line.hl{color:#c4b5fd}
+  .line.arc{color:#a5f3fc}
+
+  .cfg{margin-top:18px;padding:16px 18px}
+  .cfg summary{cursor:pointer;font-weight:700;font-size:13.5px;letter-spacing:.02em;list-style:none}
+  .cfg summary::-webkit-details-marker{display:none}
+  .cfg summary::before{content:"▸";display:inline-block;margin-right:9px;transition:transform .2s;color:var(--muted2)}
+  .cfg[open] summary::before{transform:rotate(90deg)}
+  .cfgrow{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-top:16px}
+  .cfgrow label{display:flex;align-items:center;gap:9px;font-size:13px;color:var(--muted)}
+  input[type=number],input[type=text],input[type=password]{
+    background:rgba(255,255,255,.05);border:1px solid var(--line);color:var(--text);border-radius:10px;
+    padding:8px 11px;font:inherit;font-size:13px;width:92px;outline:none;transition:border-color .2s;
+  }
+  input[type=text],input[type=password]{width:100%}
+  input:focus{border-color:rgba(139,92,246,.6)}
+  .switch{position:relative;display:inline-flex;align-items:center;gap:9px;cursor:pointer;user-select:none}
+  .switch input{position:absolute;opacity:0;pointer-events:none}
+  .switch span{width:38px;height:22px;border-radius:999px;background:rgba(255,255,255,.10);position:relative;transition:.22s;border:1px solid var(--line)}
+  .switch span::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#93a0bd;transition:.22s}
+  .switch input:checked + span{background:rgba(139,92,246,.55);border-color:rgba(139,92,246,.7)}
+  .switch input:checked + span::after{transform:translateX(16px);background:#fff}
+  .accounts-edit{display:flex;flex-direction:column;gap:9px;margin:16px 0 12px}
+  .accrow{display:grid;grid-template-columns:150px 1fr auto;gap:9px;align-items:center}
+  .accrow input{width:100%}
+  .del{border:1px solid rgba(251,113,133,.3);background:rgba(251,113,133,.08);color:#fecdd3;width:34px;height:34px;border-radius:10px;cursor:pointer;font-size:15px;line-height:1}
+
+  .toast{position:fixed;right:22px;bottom:22px;display:flex;flex-direction:column;gap:9px;z-index:50}
+  .toast div{background:rgba(20,24,38,.95);border:1px solid var(--line);border-radius:12px;padding:11px 15px;font-size:13px;box-shadow:0 20px 40px -25px #000;animation:rise .3s ease both}
+
+  @media (max-width:1150px){
+    main{grid-template-columns:1fr;padding:18px}
+    .right{position:static}
+    .log{height:340px}
+    .top{flex-wrap:wrap;padding:12px 16px;gap:10px}
+    .banstats{display:none}
+  }
+  @media (max-width:560px){
+    .accrow{grid-template-columns:1fr;gap:6px}
+    .stats{grid-template-columns:1fr 1fr}
+  }
+</style>
+</head>
+<body>
+<div class="glow g1"></div><div class="glow g2"></div>
+
+<header class="top">
+  <div class="brand">
+    <div class="logo">K</div>
+    <div>
+      <h1>Kyara Farm</h1>
+      <p>packs · main du jour · arcade</p>
+    </div>
+  </div>
+  <div class="pill" id="pill"><span class="dot"></span><span id="pillText">À l’arrêt</span></div>
+  <div class="actions">
+    <button class="btn ghost" id="btnRun">Passe maintenant</button>
+    <button class="btn primary" id="btnStart">Démarrer</button>
+    <button class="btn danger" id="btnStop">Arrêter</button>
+  </div>
+</header>
+
+<main>
+  <section class="col left">
+    <div class="banner card">
+      <div class="ring">
+        <svg viewBox="0 0 42 42" aria-hidden="true">
+          <defs><linearGradient id="grad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#8b5cf6"/><stop offset="100%" stop-color="#22d3ee"/>
+          </linearGradient></defs>
+          <circle class="track" cx="21" cy="21" r="18"></circle>
+          <circle class="bar" id="ringBar" cx="21" cy="21" r="18"></circle>
+        </svg>
+        <div class="ringval" id="ringVal">--:--</div>
+      </div>
+      <div class="bannerinfo">
+        <div class="bantitle" id="banTitle">Prêt à démarrer</div>
+        <div class="bansub" id="banSub">Lance la boucle : packs gratuits, main du jour et arcade sur tous les comptes.</div>
+      </div>
+      <div class="banstats">
+        <div><b id="stPass">0</b><span>passes</span></div>
+        <div><b id="stAcc">0</b><span>comptes</span></div>
+        <div><b id="stCycle">30</b><span>min</span></div>
+      </div>
+    </div>
+
+    <div class="grid" id="accounts"></div>
+
+    <details class="card cfg">
+      <summary>Réglages et comptes</summary>
+      <div class="cfgrow">
+        <label>Cycle <input type="number" id="cycle" min="1" max="720" step="1" value="30"> min</label>
+        <label class="switch"><input type="checkbox" id="tgDaily" checked><span></span>Main du jour</label>
+        <label class="switch"><input type="checkbox" id="tgArcade" checked><span></span>Arcade</label>
+        <button class="btn ghost" id="btnSaveCfg">Enregistrer</button>
+      </div>
+      <div class="accounts-edit" id="accEdit"></div>
+      <button class="btn ghost" id="btnAddAcc">+ Ajouter un compte</button>
+    </details>
+  </section>
+
+  <aside class="col right">
+    <div class="logwrap card">
+      <div class="loghead"><span>Journal</span><button class="mini" id="btnClear">vider</button></div>
+      <div class="log" id="log"></div>
+    </div>
+  </aside>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let S = null;
+  let skew = 0;
+  const logBox = $("log");
+  const seen = new Set();
+
+  const api = async (p, body) => {
+    const opt = body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+    const r = await fetch(p, opt);
+    return r.json().catch(() => ({}));
+  };
+
+  const toast = (msg) => {
+    const d = document.createElement("div");
+    d.textContent = msg;
+    $("toast").appendChild(d);
+    setTimeout(() => d.remove(), 3200);
+  };
+
+  const clock = (ms) => {
+    if (ms == null || Number.isNaN(ms)) return "--:--";
+    const s = Math.max(0, Math.round(ms / 1000));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    return h ? h + "h" + String(m).padStart(2, "0") : String(m).padStart(2, "0") + ":" + String(sec).padStart(2, "0");
+  };
+
+  const hhmm = (t) => (t ? new Date(t).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "—");
+  const num = (v) => (v == null ? "—" : new Intl.NumberFormat("fr-FR").format(v));
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  function addLog(line) {
+    const key = line.at + "-" + line.text;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const div = document.createElement("div");
+    div.className = "line " + (line.kind === "error" ? "err" : "");
+    const text = line.text;
+    if (/Main du jour/.test(text)) div.classList.add("hl");
+    else if (/Arcade/.test(text)) div.classList.add("arc");
+    else if (/terminee|Passe \d+ terminee|OK en/.test(text)) div.classList.add("good");
+    const m = text.match(/^\[(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)\] (\[[^\]]+\] )?([\s\S]*)$/);
+    if (m) {
+      const t = document.createElement("span");
+      t.className = "t";
+      const utc = new Date(m[1] + "T" + m[2] + "Z");
+      t.textContent = isNaN(utc) ? m[2] : utc.toLocaleTimeString("fr-FR", { hour12: false });
+      div.appendChild(t);
+      if (m[3]) {
+        const l = document.createElement("span");
+        l.className = "lb";
+        l.textContent = m[3].trim();
+        div.appendChild(l);
+      }
+      div.appendChild(document.createTextNode(m[4]));
+    } else {
+      div.textContent = text;
+    }
+    logBox.appendChild(div);
+    while (logBox.childElementCount > 500) logBox.removeChild(logBox.firstChild);
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+
+  const starsView = (d) => {
+    if (!d) return '<b class="stars"><span class="stardim">☆☆☆</span></b>';
+    const n = Math.max(0, Math.min(3, Number(d.stars) || 0));
+    return '<b class="stars">' + "★".repeat(n) + '<span class="stardim">' + "☆".repeat(3 - n) + "</span></b>";
+  };
+
+  function card(acc, i) {
+    const lr = (acc.snapshot && acc.snapshot.lastRun) || {};
+    const arc = lr.arcade || null;
+    const daily = lr.daily || null;
+    const st = acc.status || "attente";
+    const cls = st === "ok" ? "ok" : st === "erreur" ? "err" : "";
+    let chip = '<span class="chip">attente</span>';
+    if (st === "ok") chip = '<span class="chip ok">ok</span>';
+    else if (st === "erreur") chip = '<span class="chip err">erreur</span>';
+    else if (st === "en cours") chip = '<span class="chip run">en cours</span>';
+    const initials = String(acc.label || "?").replace(/[^a-zA-Z0-9]/g, "").slice(0, 2).toUpperCase();
+    const tickets = arc ? num(arc.tickets) : "—";
+    const daySub = arc ? "jour " + num(arc.day) + "/" + num(arc.cap) : "pas encore de passe";
+    const dailyHTML = daily ? starsView(daily) : "<b>—</b>";
+    const dailySub = daily ? (daily.kept ? daily.score + " pts · +" + daily.tickets + " tk" : "déjà jouée · " + daily.score + " pts") : "pas encore jouée";
+    const next = acc.nextFreeAt ? '<i data-at="' + acc.nextFreeAt + '">…</i>' : "<i>—</i>";
+    const when = acc.lastAt ? "dernière passe " + hhmm(acc.lastAt) : "jamais lancé";
+    return '<article class="card acc ' + cls + '">' +
+      '<div class="acchead"><div class="avatar">' + initials + "</div>" +
+      '<div class="accmeta"><div class="accname">' + esc(acc.label) + "</div>" +
+      '<div class="accsub">' + esc((acc.snapshot && acc.snapshot.pseudo) || "hors ligne") + "</div></div>" +
+      chip + "</div>" +
+      '<div class="stats">' +
+      '<div class="stat"><span>Tickets</span><b>' + tickets + "</b><i>" + daySub + "</i></div>" +
+      '<div class="stat"><span>Main du jour</span>' + dailyHTML + "<i>" + dailySub + "</i></div>" +
+      '<div class="stat"><span>Boosters</span><b>' + num(lr.boosters || 0) + "</b><i>" + num(lr.cards || 0) + " cartes · +" + num(lr.news || 0) + " neuves</i></div>" +
+      '<div class="stat"><span>Chakra</span><b>' + num(acc.snapshot && acc.snapshot.chakra) + "</b><i>packs gratuits " + num(acc.snapshot && acc.snapshot.freePacks) + "</i></div>" +
+      '<div class="stat" style="grid-column:1/-1"><span>Prochain pack gratuit</span>' + next + "<i>" + (acc.error ? esc(acc.error) : "auto toutes les 5 min côté site") + "</i></div>" +
+      "</div>" +
+      '<div class="accfoot"><span class="when">' + when + "</span>" +
+      '<button class="btn ghost" data-run="' + i + '" style="padding:7px 13px;font-size:12.5px">Jouer</button></div>' +
+      "</article>";
+  }
+
+  function renderAccounts() {
+    const box = $("accounts");
+    if (!S || !S.accounts.length) {
+      box.innerHTML = '<div class="card empty"><b>Aucun compte configuré</b>Ouvre « Réglages et comptes » et colle un token kyara.</div>';
+      return;
+    }
+    box.innerHTML = S.accounts.map(card).join("");
+    box.querySelectorAll("[data-run]").forEach((b) => {
+      b.onclick = async () => {
+        const r = await api("/api/run", { index: Number(b.dataset.run) });
+        if (r.error) toast(r.error); else toast("Passe lancée sur ce compte");
+      };
+    });
+    tickCounters();
+  }
+
+  function tickCounters() {
+    document.querySelectorAll("[data-at]").forEach((el) => {
+      const t = Date.parse(el.dataset.at);
+      el.textContent = t > Date.now() ? "dans " + clock(t - Date.now()) : "disponible";
+    });
+  }
+
+  function renderHead() {
+    if (!S) return;
+    const pill = $("pill");
+    pill.className = "pill " + (S.busy ? "busy" : S.running ? "on" : "");
+    $("pillText").textContent = S.busy ? "Passe en cours" : S.running ? "En marche" : "À l’arrêt";
+    $("btnStart").disabled = !!S.running;
+    $("btnStop").disabled = !S.running;
+    $("btnRun").disabled = !!S.busy || !S.accounts.length;
+    $("stPass").textContent = S.pass || 0;
+    $("stAcc").textContent = S.accounts.length;
+    $("stCycle").textContent = S.cycleMinutes;
+    if (document.activeElement !== $("cycle")) $("cycle").value = S.cycleMinutes;
+    $("tgDaily").checked = !!S.daily;
+    $("tgArcade").checked = !!S.arcade;
+  }
+
+  function renderBanner() {
+    if (!S) return;
+    const title = $("banTitle"), sub = $("banSub"), ringVal = $("ringVal"), bar = $("ringBar");
+    const circ = 113.1;
+    if (S.busy) {
+      const i = S.currentIndex;
+      const acc = i != null ? S.accounts[i] : null;
+      title.textContent = "Passe " + S.pass + " en cours";
+      sub.textContent = acc ? "compte " + (i + 1) + "/" + S.accounts.length + " · " + acc.label : "démarrage…";
+      ringVal.textContent = "…";
+      bar.style.strokeDashoffset = String(circ * 0.75);
+      return;
+    }
+    if (S.running && S.nextAt) {
+      const total = Math.max(60000, S.cycleMinutes * 60000);
+      const left = Math.max(0, S.nextAt - (Date.now() + skew));
+      title.textContent = "Prochaine passe dans " + clock(left);
+      sub.textContent = "cycle de " + S.cycleMinutes + " min · " + S.accounts.length + " compte(s) · main du jour " + (S.daily ? "activée" : "off") + " · arcade " + (S.arcade ? "activée" : "off");
+      ringVal.textContent = clock(left);
+      bar.style.strokeDashoffset = String(circ * (1 - Math.min(1, left / total)));
+      return;
+    }
+    title.textContent = "Prêt à démarrer";
+    sub.textContent = "Lance la boucle : packs gratuits, main du jour et arcade sur tous les comptes.";
+    ringVal.textContent = "--:--";
+    bar.style.strokeDashoffset = String(circ);
+  }
+
+  function renderAccountsEditor() {
+    if (!S) return;
+    const box = $("accEdit");
+    if (box.contains(document.activeElement)) return;
+    box.innerHTML = S.accounts.map((a, i) =>
+      '<div class="accrow"><input type="text" data-label="' + i + '" value="' + esc(a.label) + '" placeholder="nom">' +
+      '<input type="password" data-token="' + i + '" placeholder="token inchangé — colle un nouveau pour changer">' +
+      '<button class="del" data-del="' + i + '" title="Supprimer">×</button></div>'
+    ).join("");
+    box.querySelectorAll("[data-del]").forEach((b) => {
+      b.onclick = () => {
+        const idx = Number(b.dataset.del);
+        const rows = collectAccounts();
+        rows.splice(idx, 1);
+        saveAccounts(rows);
+      };
+    });
+  }
+
+  function collectAccounts() {
+    return (S ? S.accounts : []).map((a, i) => {
+      const label = document.querySelector('[data-label="' + i + '"]');
+      const token = document.querySelector('[data-token="' + i + '"]');
+      return { label: label ? label.value : a.label, token: token ? token.value : "" };
+    });
+  }
+
+  async function saveAccounts(rows) {
+    const r = await api("/api/accounts", { accounts: rows });
+    if (r.error) return toast(r.error);
+    S = r;
+    renderAll();
+    toast("Comptes enregistrés");
+  }
+
+  function renderAll() {
+    renderHead();
+    renderBanner();
+    renderAccounts();
+    renderAccountsEditor();
+  }
+
+  $("btnStart").onclick = async () => { const r = await api("/api/start", {}); if (r.error) toast(r.error); else toast("Boucle démarrée"); };
+  $("btnStop").onclick = async () => { const r = await api("/api/stop", {}); if (r.error) toast(r.error); else toast("Arrêt demandé"); };
+  $("btnRun").onclick = async () => { const r = await api("/api/run", {}); if (r.error) toast(r.error); else toast("Passe lancée"); };
+  $("btnSaveCfg").onclick = async () => {
+    const r = await api("/api/settings", {
+      cycleMinutes: Number($("cycle").value),
+      daily: $("tgDaily").checked,
+      arcade: $("tgArcade").checked,
+    });
+    if (r.error) return toast(r.error);
+    S = r;
+    renderAll();
+    toast("Réglages enregistrés");
+  };
+  $("btnAddAcc").onclick = () => {
+    const rows = collectAccounts();
+    rows.push({ label: "compte-" + (rows.length + 1), token: "" });
+    S.accounts = S.accounts.concat([{ label: "compte-" + (rows.length + 1), status: "attente", device: null, snapshot: null }]);
+    renderAccountsEditor();
+  };
+  $("btnClear").onclick = () => { logBox.innerHTML = ""; seen.clear(); };
+
+  async function boot() {
+    S = await api("/api/state");
+    skew = Date.now() - (S.serverTime || Date.now());
+    renderAll();
+    const es = new EventSource("/api/stream");
+    es.addEventListener("state", (e) => {
+      S = JSON.parse(e.data);
+      skew = Date.now() - (S.serverTime || Date.now());
+      renderAll();
+    });
+    es.addEventListener("log", (e) => addLog(JSON.parse(e.data)));
+    setInterval(renderBanner, 500);
+    setInterval(tickCounters, 1000);
+  }
+  boot();
+})();
+</script>
+</body>
+</html>

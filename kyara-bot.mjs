@@ -493,7 +493,7 @@ async function sellDuplicates() {
 // on lui renvoie le journal complet des actions (poses / defausses) et il
 // rejoue la partie avec le paquet du jour. On rejoue donc la meme partie en
 // local (decks + regles ci-dessous), en choisissant la meilleure combinaison.
-const DAILY_ENABLED = String(process.env.DAILY || "true") !== "false";
+let DAILY_ENABLED = String(process.env.DAILY || "true") !== "false";
 const RARITY_ORDER = ["C", "U", "R", "E", "L", "M"];
 const COMBO_SCORE = {
   five: { chips: 120, mult: 12 },
@@ -651,6 +651,7 @@ async function runDailyHand() {
   try { mine = await api("/api/play/daily/me"); } catch { mine = null; }
   if (mine && mine.day && mine.day === daily.day) {
     log(`Main du jour: deja jouee (${Number(mine.score || 0)} pts, ${Number(mine.stars || 0)} etoile(s)).`);
+    lastRun.daily = { score: Number(mine.score || 0), stars: Number(mine.stars || 0), tickets: 0, kept: false };
     return null;
   }
 
@@ -671,6 +672,7 @@ async function runDailyHand() {
     } else {
       log(`Main du jour: deja jouee aujourd hui (score ${score}).`);
     }
+    lastRun.daily = { score, stars, tickets, kept: !!(res && res.kept) };
     return { score, stars, tickets, kept: !!(res && res.kept) };
   } catch (e) {
     if (/dej[a-z]*s*jou|already/i.test(String(e.message))) {
@@ -689,8 +691,15 @@ async function runDailyHand() {
 // echange contre des boosters / packs dores / packs d’arcade. Les jeux
 // eux-memes passent par le serveur temps reel (table Colyseus) : on ne les
 // rejoue pas, mais on convertit les tickets deja gagnes en boosters gratuits.
-const ARCADE_ENABLED = String(process.env.ARCADE || "true") !== "false";
+let ARCADE_ENABLED = String(process.env.ARCADE || "true") !== "false";
 const ARCADE_LOT_ORDER = ["boosters-5", "dores-3", "legendaire", "seal-mythique"];
+
+// Active / desactive les modules a chaud (utilise par l'interface).
+export function setFeatures({ daily, arcade } = {}) {
+  if (typeof daily === "boolean") DAILY_ENABLED = daily;
+  if (typeof arcade === "boolean") ARCADE_ENABLED = arcade;
+  return { daily: DAILY_ENABLED, arcade: ARCADE_ENABLED };
+}
 
 async function runArcade() {
   if (!ARCADE_ENABLED) return null;
@@ -746,6 +755,14 @@ async function runArcade() {
     log(`Arcade: rien a acheter (tickets ${before}, jour ${daily}).`);
   }
 
+  lastRun.arcade = {
+    tickets,
+    day: Number(status.today || 0),
+    cap: Number(status.dayCap || 0),
+    bought: bought.length,
+    boughtLabels: bought,
+  };
+
   return { before, after: tickets, bought };
 }
 
@@ -754,6 +771,9 @@ async function runArcade() {
 
 let lastFarmLog = "";
 let me = null;
+
+// Dernier passage, expose a l'interface (derniere ouverture, main du jour, arcade).
+const lastRun = { at: null, endedAt: null, boosters: 0, cards: 0, news: 0, daily: null, arcade: null };
 
 export function setAccount({ token, label, device }) {
   if (!token) throw new Error("token manquant");
@@ -771,6 +791,7 @@ export function getSnapshot() {
     chakra: me && me.chakra,
     freePacks: me && me.freePacks,
     nextFreeAt: me && me.nextFreeAt,
+    lastRun: { ...lastRun },
   };
 }
 
@@ -800,6 +821,14 @@ async function tick() {
   let openedBatches = 0;
   let boosters = 0;
   let lastWait = POLL * 1000;
+
+  lastRun.at = Date.now();
+  lastRun.endedAt = null;
+  lastRun.boosters = 0;
+  lastRun.cards = 0;
+  lastRun.news = 0;
+  lastRun.daily = null;
+  lastRun.arcade = null;
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const boot = await api("/api/me/bootstrap");
@@ -859,6 +888,9 @@ async function tick() {
         openedBatches++;
         roundOpened++;
         boosters += count;
+        lastRun.boosters = boosters;
+        lastRun.cards += cards;
+        lastRun.news += news;
         log(`${item.name} x${count} -> ${cards} cartes, ${news} nouvelles${best ? `, meilleure: ${best.name} (${best.rarity})` : ""}`);
       } catch (e) {
         if (e.status === 429) {
@@ -904,6 +936,7 @@ async function tick() {
     log(`Run terminee : ${boosters} booster(s) ouvert(s) en ${openedBatches} lot(s).`);
   }
 
+  lastRun.endedAt = Date.now();
   return lastWait;
 }
 

@@ -6,7 +6,8 @@
   "main": "kyara-bot.mjs",
   "scripts": {
     "start": "node kyara-bot.mjs",
-    "multi": "node run-accounts.mjs"
+    "multi": "node run-accounts.mjs",
+    "ui": "node ui/server.mjs --open"
   },
   "engines": {
     "node": ">=20"

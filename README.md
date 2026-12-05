@@ -20,6 +20,34 @@ KYARA_TOKEN=ton_token ONCE=1 node kyara-bot.mjs
 
 Pour le 24/7, utilise tmux et termux-wake-lock (voir README complet).
 
+## Interface sur PC (Windows) — recommandé pour les mini-jeux
+
+Double-clique **`kyara-farm.bat`** : il installe les dépendances si besoin, lance le
+serveur local et ouvre `http://127.0.0.1:8787` dans le navigateur.
+
+En ligne de commande :
+
+```sh
+npm install
+npm run ui          # = node ui/server.mjs --open
+```
+
+L'interface permet de :
+
+- démarrer / arrêter la boucle multi-comptes (cycle réglable, 30 min par défaut) ;
+- lancer une passe immédiate, sur tous les comptes ou sur un seul ;
+- suivre en direct les tickets, la main du jour (étoiles + points), les boosters
+  et cartes ouvertes, le chakra et le prochain pack gratuit ;
+- lire le journal en direct (couleurs : main du jour, arcade, erreurs) ;
+- activer / désactiver la main du jour et les achats arcade ;
+- ajouter, modifier ou supprimer les comptes (écrits dans `accounts.json`).
+
+Tout reste en local : le serveur écoute uniquement sur `127.0.0.1` et les tokens
+ne sont jamais renvoyés au navigateur (le champ « token » vide conserve le token
+existant).
+
+
+
 ## Plusieurs comptes (3 comptes, toutes les 30 min)
 
 1. Cree `accounts.json` (deja ignore par git) :
