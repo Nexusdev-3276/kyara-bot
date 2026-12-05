@@ -18,6 +18,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
 const ACCOUNTS_FILE = path.join(ROOT, "accounts.json");
+const SETTINGS_FILE = path.join(ROOT, ".ui-settings.json");
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || "127.0.0.1";
 
@@ -46,6 +47,22 @@ const MODES = {
   arcade: { daily: false, arcade: true, label: "Packs + arcade" },
   packs: { daily: false, arcade: false, label: "Packs seuls" },
 };
+
+// Les reglages (cycle + mode) survivent a un redemarrage du serveur.
+function loadSettings() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(SETTINGS_FILE, "utf8"));
+    if (Number.isFinite(raw.cycleMinutes)) state.cycleMinutes = Math.max(1, Math.min(720, Math.round(raw.cycleMinutes)));
+    if (typeof raw.daily === "boolean") state.daily = raw.daily;
+    if (typeof raw.arcade === "boolean") state.arcade = raw.arcade;
+  } catch {}
+}
+
+function saveSettings() {
+  try {
+    fs.writeFileSync(SETTINGS_FILE, JSON.stringify({ cycleMinutes: state.cycleMinutes, daily: state.daily, arcade: state.arcade }, null, 2));
+  } catch {}
+}
 
 function currentMode() {
   if (state.daily && state.arcade) return "complet";
@@ -347,6 +364,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (typeof body.daily === "boolean") state.daily = body.daily;
     if (typeof body.arcade === "boolean") state.arcade = body.arcade;
+    saveSettings();
     applySettingsToBot();
     if (state.running && state.nextAt) scheduleNext();
     if (modeChanged) pushLog(`Mode de jeu : ${MODES[currentMode()].label}.`, "info");
@@ -384,6 +402,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 state.accounts = readAccounts();
+loadSettings();
 applySettingsToBot();
 
 server.listen(PORT, HOST, () => {

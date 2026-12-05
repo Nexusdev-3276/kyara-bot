@@ -1,4 +1,5 @@
 node_modules/
 accounts.json
+.ui-settings.json
 *.log
 .env
