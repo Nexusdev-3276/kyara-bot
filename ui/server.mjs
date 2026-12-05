@@ -107,6 +107,7 @@ function publicState() {
     currentIndex: state.currentIndex,
     serverTime: Date.now(),
     accounts: state.accounts.map((a) => ({
+      id: a.id,
       label: a.label,
       device: a.device,
       status: a.status,
@@ -131,6 +132,7 @@ function readAccounts() {
     return list
       .filter((a) => a && a.token)
       .map((a, i) => ({
+        id: a.id || randomUUID(),
         label: a.label || `compte-${i + 1}`,
         token: String(a.token),
         device: a.device || randomUUID(),
@@ -148,6 +150,7 @@ function readAccounts() {
 function writeAccounts(list) {
   const payload = {
     accounts: list.map((a) => ({
+      id: a.id,
       label: a.label,
       token: a.token,
       device: a.device || randomUUID(),
@@ -162,7 +165,7 @@ const origLog = console.log.bind(console);
 const origError = console.error.bind(console);
 console.log = (...args) => {
   const text = args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" ");
-  pushLog(text, text.includes("chec") || /erreur|invalide|refus/i.test(text) ? "error" : "info");
+  pushLog(text, /\bechec|\béchec|erreur|invalide|refus|impossible|abandon/i.test(text) ? "error" : "info");
 };
 console.error = (...args) => {
   const text = args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" ");
@@ -174,6 +177,17 @@ const bot = await import(pathToFileURL(path.join(ROOT, "kyara-bot.mjs")).href);
 /* ------------------------------- Boucle ----------------------------- */
 
 let loopToken = 0;
+const RUN_TIMEOUT = 12 * 60_000;
+
+function withTimeout(promise, ms, label) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`delai depasse (${label})`)), ms);
+    promise.then(
+      (v) => { clearTimeout(t); resolve(v); },
+      (e) => { clearTimeout(t); reject(e); }
+    );
+  });
+}
 
 function applySettingsToBot() {
   bot.setFeatures({ daily: state.daily, arcade: state.arcade });
@@ -186,7 +200,7 @@ async function runAccount(acc, index) {
   broadcastState();
   try {
     bot.setAccount({ token: acc.token, label: acc.label, device: acc.device });
-    const wait = await bot.runOnce();
+    const wait = await withTimeout(bot.runOnce(), RUN_TIMEOUT, acc.label);
     acc.snapshot = bot.getSnapshot();
     acc.status = "ok";
     acc.lastAt = Date.now();
@@ -214,15 +228,22 @@ async function runPass(token = loopToken) {
   state.phase = "running";
   broadcastState();
   pushLog(`Passe ${state.pass} : ${state.accounts.length} compte(s)`, "info");
-  for (let i = 0; i < state.accounts.length; i++) {
-    if (state.running && token !== loopToken) break;
-    const acc = state.accounts[i];
-    await runAccount(acc, i);
-    if (i < state.accounts.length - 1) await sleep(8000 + Math.random() * 12000);
+  const list = state.accounts.slice();
+  try {
+    for (let i = 0; i < list.length; i++) {
+      if (token !== loopToken) break; // arret demande : on ne lance pas le compte suivant
+      await runAccount(list[i], i);
+      if (i < list.length - 1) await sleep(8000 + Math.random() * 12000);
+    }
+  } catch (e) {
+    pushLog("Passe interrompue : " + ((e && e.message) || e), "error");
+  } finally {
+    state.busy = false;
+    state.currentIndex = null;
+    state.phase = state.running ? "waiting" : "idle";
+    if (state.running && !state.nextAt) scheduleNext();
+    broadcastState();
   }
-  state.busy = false;
-  state.phase = state.running ? "waiting" : "idle";
-  broadcastState();
 }
 
 function scheduleNext() {
@@ -233,14 +254,17 @@ function scheduleNext() {
 async function loop() {
   const token = ++loopToken;
   while (state.running && token === loopToken) {
+    if (state.busy) { await sleep(1000); continue; }
+    if (state.nextAt && Date.now() < state.nextAt) {
+      await sleep(Math.min(1000, Math.max(50, state.nextAt - Date.now())));
+      continue;
+    }
+    state.nextAt = null;
     await runPass(token);
     if (!state.running || token !== loopToken) break;
-    scheduleNext();
+    if (!state.nextAt) scheduleNext();
     state.phase = "waiting";
     broadcastState();
-    while (state.running && token === loopToken && state.nextAt && Date.now() < state.nextAt) {
-      await sleep(Math.min(1000, state.nextAt - Date.now()));
-    }
   }
   if (token === loopToken) {
     state.phase = "idle";
@@ -319,7 +343,7 @@ const server = http.createServer(async (req, res) => {
       state.running = false;
       loopToken += 1;
       state.nextAt = null;
-      pushLog("Arret demande : la passe en cours se termine.", "info");
+      pushLog("Arret : la passe s'arrete apres le compte en cours.", "info");
       broadcastState();
     }
     return json(res, 200, publicState());
@@ -334,19 +358,19 @@ const server = http.createServer(async (req, res) => {
       if (!acc) return json(res, 404, { error: "compte inconnu" });
       state.busy = true;
       state.phase = "running";
-      state.nextAt = null;
       broadcastState();
-      runAccount(acc, index).then(() => {
-        state.busy = false;
-        state.phase = state.running ? "waiting" : "idle";
-        broadcastState();
-      });
+      runAccount(acc, index)
+        .catch((e) => pushLog("Passe interrompue : " + ((e && e.message) || e), "error"))
+        .finally(() => {
+          state.busy = false;
+          state.currentIndex = null;
+          if (state.running && !state.nextAt) scheduleNext();
+          state.phase = state.running ? "waiting" : "idle";
+          broadcastState();
+        });
       return json(res, 202, publicState());
     }
-    runPass(loopToken).then(() => {
-      if (!state.running) return;
-      scheduleNext();
-    });
+    runPass(loopToken);
     return json(res, 202, publicState());
   }
 
@@ -377,20 +401,26 @@ const server = http.createServer(async (req, res) => {
     const body = await readBody(req);
     const incoming = Array.isArray(body.accounts) ? body.accounts : [];
     const previous = state.accounts;
-    const next = incoming
-      .map((a, i) => ({
-        label: String(a.label || `compte-${i + 1}`).trim().slice(0, 40),
-        // Un token vide signifie « ne change rien » pour un compte existant.
-        token: String(a.token || "").trim() || (previous[i] && previous[i].token) || "",
-        device: (a.device && String(a.device)) || (previous[i] && previous[i].device) || randomUUID(),
-      }))
-      .filter((a) => a.token);
+    // On identifie un compte par son id (stable) et non par sa position : supprimer
+    // une ligne au milieu ne doit pas decaler les tokens des suivantes.
+    const next = [];
+    for (const [i, a] of incoming.entries()) {
+      const prev = a.id ? previous.find((p) => p.id === String(a.id)) : (previous[i] && !a.id ? previous[i] : null);
+      const token = String(a.token || "").trim() || (prev && prev.token) || "";
+      if (!token) continue; // ligne vide (compte ajoute sans token) : ignoree
+      next.push({
+        id: (prev && prev.id) || randomUUID(),
+        label: String(a.label || (prev && prev.label) || `compte-${i + 1}`).trim().slice(0, 40),
+        token,
+        device: (a.device && String(a.device)) || (prev && prev.device) || randomUUID(),
+      });
+    }
+    if (state.busy) return json(res, 409, { error: "passe en cours, reessaie dans un instant" });
     try {
       writeAccounts(next);
     } catch (e) {
       return json(res, 500, { error: `ecriture impossible: ${e.message}` });
     }
-    if (state.busy) return json(res, 409, { error: "passe en cours, reessaie apres" });
     state.accounts = readAccounts();
     pushLog(`Comptes enregistres : ${state.accounts.length}.`, "info");
     broadcastState();
@@ -404,6 +434,15 @@ const server = http.createServer(async (req, res) => {
 state.accounts = readAccounts();
 loadSettings();
 applySettingsToBot();
+
+server.on("error", (e) => {
+  if (e.code === "EADDRINUSE") {
+    origError(`Port ${PORT} deja utilise : ferme l'autre fenetre du serveur ou lance "set PORT=8788 && node ui/server.mjs".`);
+    process.exit(1);
+  }
+  origError("Erreur serveur: " + ((e && e.message) || e));
+  process.exit(1);
+});
 
 server.listen(PORT, HOST, () => {
   const url = `http://${HOST === "0.0.0.0" ? "127.0.0.1" : HOST}:${PORT}`;

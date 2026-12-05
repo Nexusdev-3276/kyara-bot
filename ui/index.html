@@ -162,6 +162,7 @@
   .mode.fixed::after,.mode.soon::after{content:none}
   .mode.soon{opacity:.42;cursor:not-allowed;border-style:dashed}
   .mode.soon:hover{transform:none;background:rgba(255,255,255,.03)}
+  .accactions{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
   .cfg{margin-top:18px;padding:16px 18px}
   .cfg summary{cursor:pointer;font-weight:700;font-size:13.5px;letter-spacing:.02em;list-style:none}
   .cfg summary::-webkit-details-marker{display:none}
@@ -259,7 +260,10 @@
         <button class="btn ghost" id="btnSaveCfg">Enregistrer</button>
       </div>
       <div class="accounts-edit" id="accEdit"></div>
-      <button class="btn ghost" id="btnAddAcc">+ Ajouter un compte</button>
+      <div class="accactions">
+        <button class="btn ghost" id="btnAddAcc">+ Ajouter un compte</button>
+        <button class="btn" id="btnSaveAcc" hidden>Enregistrer les comptes</button>
+      </div>
     </details>
   </section>
 
@@ -282,9 +286,15 @@
   const seen = new Set();
 
   const api = async (p, body) => {
-    const opt = body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
-    const r = await fetch(p, opt);
-    return r.json().catch(() => ({}));
+    try {
+      const opt = body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+      const r = await fetch(p, opt);
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok && !data.error) data.error = "erreur " + r.status;
+      return data;
+    } catch {
+      return { error: "serveur injoignable — relance kyara-farm.bat" };
+    }
   };
 
   const toast = (msg) => {
@@ -371,9 +381,11 @@
     } else {
       div.textContent = text;
     }
+    const stick = logBox.scrollHeight - (logBox.scrollTop + logBox.clientHeight) < 48;
     logBox.appendChild(div);
     while (logBox.childElementCount > 500) logBox.removeChild(logBox.firstChild);
-    logBox.scrollTop = logBox.scrollHeight;
+    if (seen.size > 4000) { seen.clear(); seen.add(key); }
+    if (stick) logBox.scrollTop = logBox.scrollHeight;
   }
 
   const starsView = (d) => {
@@ -412,7 +424,7 @@
       '<div class="stat" style="grid-column:1/-1"><span>Prochain pack gratuit</span>' + next + "<i>" + (acc.error ? esc(acc.error) : "auto toutes les 5 min côté site") + "</i></div>" +
       "</div>" +
       '<div class="accfoot"><span class="when">' + when + "</span>" +
-      '<button class="btn ghost" data-run="' + i + '" style="padding:7px 13px;font-size:12.5px">Jouer</button></div>' +
+      '<button class="btn ghost" data-run="' + i + '"' + (S && S.busy ? " disabled" : "") + ' style="padding:7px 13px;font-size:12.5px">Jouer</button></div>' +
       "</article>";
   }
 
@@ -475,42 +487,70 @@
       bar.style.strokeDashoffset = String(circ * (1 - Math.min(1, left / total)));
       return;
     }
+    if (S.running) {
+      title.textContent = "Boucle en marche";
+      sub.textContent = S.accounts.length + " compte(s) · " + modeLabel();
+      ringVal.textContent = "--:--";
+      bar.style.strokeDashoffset = String(circ);
+      return;
+    }
     title.textContent = "Prêt à démarrer";
     sub.textContent = "Lance la boucle : packs gratuits, main du jour et arcade sur tous les comptes.";
     ringVal.textContent = "--:--";
     bar.style.strokeDashoffset = String(circ);
   }
 
-  function renderAccountsEditor() {
-    if (!S) return;
-    const box = $("accEdit");
-    if (box.contains(document.activeElement)) return;
-    box.innerHTML = S.accounts.map((a, i) =>
-      '<div class="accrow"><input type="text" data-label="' + i + '" value="' + esc(a.label) + '" placeholder="nom">' +
+  let editorDirty = false;
+
+  function rowHTML(a, i) {
+    return '<div class="accrow" data-id="' + esc(a.id || "") + '"><input type="text" data-label="' + i + '" value="' + esc(a.label || "") + '" placeholder="nom du compte">' +
       '<input type="password" data-token="' + i + '" placeholder="token inchangé — colle un nouveau pour changer">' +
-      '<button class="del" data-del="' + i + '" title="Supprimer">×</button></div>'
-    ).join("");
+      '<button class="del" data-del="' + i + '" title="Supprimer">×</button></div>';
+  }
+
+  function markDirty() {
+    editorDirty = true;
+    $("btnSaveAcc").hidden = false;
+  }
+
+  function bindEditor() {
+    const box = $("accEdit");
+    box.querySelectorAll("input").forEach((inp) => { inp.oninput = markDirty; });
     box.querySelectorAll("[data-del]").forEach((b) => {
       b.onclick = () => {
-        const idx = Number(b.dataset.del);
-        const rows = collectAccounts();
-        rows.splice(idx, 1);
-        saveAccounts(rows);
+        const row = b.closest(".accrow");
+        if (row) row.remove();
+        markDirty();
       };
     });
   }
 
-  function collectAccounts() {
-    return (S ? S.accounts : []).map((a, i) => {
-      const label = document.querySelector('[data-label="' + i + '"]');
-      const token = document.querySelector('[data-token="' + i + '"]');
-      return { label: label ? label.value : a.label, token: token ? token.value : "" };
-    });
+  function renderAccountsEditor() {
+    if (!S) return;
+    // Une saisie en cours ne doit pas etre effacee par un rafraichissement d'etat.
+    if (editorDirty) return;
+    const box = $("accEdit");
+    box.innerHTML = (S.accounts || []).map(rowHTML).join("");
+    bindEditor();
+    $("btnSaveAcc").hidden = true;
   }
 
-  async function saveAccounts(rows) {
+  function collectAccounts() {
+    const rows = [];
+    document.querySelectorAll("#accEdit .accrow").forEach((row) => {
+      const label = row.querySelector("[data-label]");
+      const token = row.querySelector("[data-token]");
+      rows.push({ id: row.dataset.id || "", label: label ? label.value : "", token: token ? token.value : "" });
+    });
+    return rows;
+  }
+
+  async function saveAccounts() {
+    const rows = collectAccounts();
+    if (rows.some((r) => !r.token.trim() && !r.id)) return toast("Il manque le token d'un compte ajouté");
     const r = await api("/api/accounts", { accounts: rows });
     if (r.error) return toast(r.error);
+    editorDirty = false;
     S = r;
     renderAll();
     toast("Comptes enregistrés");
@@ -537,11 +577,16 @@
     toast("Réglages enregistrés");
   };
   $("btnAddAcc").onclick = () => {
-    const rows = collectAccounts();
-    rows.push({ label: "compte-" + (rows.length + 1), token: "" });
-    S.accounts = S.accounts.concat([{ label: "compte-" + (rows.length + 1), status: "attente", device: null, snapshot: null }]);
-    renderAccountsEditor();
+    if (!S) return;
+    const box = $("accEdit");
+    const n = box.querySelectorAll(".accrow").length;
+    box.insertAdjacentHTML("beforeend", rowHTML({ label: "compte-" + (n + 1) }, n));
+    bindEditor();
+    markDirty();
+    const last = box.querySelector(".accrow:last-child input");
+    if (last) last.focus();
   };
+  $("btnSaveAcc").onclick = () => saveAccounts();
   $("btnClear").onclick = () => { logBox.innerHTML = ""; seen.clear(); };
 
   async function boot() {
