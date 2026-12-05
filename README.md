@@ -35,13 +35,15 @@ npm run ui          # = node ui/server.mjs --open
 L'interface permet de :
 
 - démarrer / arrêter la boucle multi-comptes (cycle réglable, 30 min par défaut) ;
-- le mode choisi s'applique à la passe suivante et est écrit dans le journal ;
+- les mini-jeux choisis s'appliquent à la passe suivante et sont écrits dans le journal ;
 - lancer une passe immédiate, sur tous les comptes ou sur un seul ;
 - suivre en direct les tickets, la main du jour (étoiles + points), les boosters
   et cartes ouvertes, le chakra et le prochain pack gratuit ;
 - lire le journal en direct (couleurs : main du jour, arcade, erreurs) ;
-- choisir le **mode de jeu** : Complet (packs + main du jour + arcade), Packs + main
-  du jour, Packs + arcade, ou Packs seuls ;
+- choisir les **mini-jeux farmés** : packs gratuits (toujours actif), main du jour
+  et arcade, chacun activable séparément. Le raid du jour est listé mais pas encore
+  automatisable : le site simule le combat côté navigateur (room temps réel), donc
+  il n'y a pas de requête HTTP à rejouer comme pour la main du jour ;
 - ajouter, modifier ou supprimer les comptes (écrits dans `accounts.json`).
 
 Tout reste en local : le serveur écoute uniquement sur `127.0.0.1` et les tokens

@@ -157,6 +157,11 @@
   }
   .mode.on b{color:#efeaff}
   .mode.on::after{content:"✓";position:absolute;top:10px;right:13px;color:#c4b5fd;font-weight:800}
+  .mode.off{opacity:.62}
+  .mode.fixed{cursor:default;border-style:dashed}
+  .mode.fixed::after,.mode.soon::after{content:none}
+  .mode.soon{opacity:.42;cursor:not-allowed;border-style:dashed}
+  .mode.soon:hover{transform:none;background:rgba(255,255,255,.03)}
   .cfg{margin-top:18px;padding:16px 18px}
   .cfg summary{cursor:pointer;font-weight:700;font-size:13.5px;letter-spacing:.02em;list-style:none}
   .cfg summary::-webkit-details-marker{display:none}
@@ -241,7 +246,7 @@
     </div>
 
     <div class="card modes">
-      <div class="modeshead"><b>Mode de jeu</b><span id="modeHint">ce que le bot fait à chaque passe</span></div>
+      <div class="modeshead"><b>Mini-jeux farmés</b><span>ce que le bot joue à chaque passe</span></div>
       <div class="modegrid" id="modeGrid"></div>
     </div>
 
@@ -300,32 +305,41 @@
   const num = (v) => (v == null ? "—" : new Intl.NumberFormat("fr-FR").format(v));
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-  const MODE_DESC = {
-    complet: "packs + main du jour + arcade",
-    "main-du-jour": "packs + main du jour (tickets)",
-    arcade: "packs + achats arcade",
-    packs: "packs gratuits seulement",
-  };
+  const GAMES = [
+    { id: "packs", label: "Packs gratuits", desc: "toutes les 5 min, toujours actif", fixed: true },
+    { id: "daily", label: "Main du jour", desc: "le mini-jeu de cartes · tickets + étoiles", key: "daily" },
+    { id: "arcade", label: "Arcade", desc: "tickets → boosters et cartes", key: "arcade" },
+    { id: "raid", label: "Raid du jour", desc: "bientôt : combat simulé côté site", soon: true },
+  ];
 
   const modeLabel = () => {
-    const found = ((S && S.modes) || []).find((m) => m.id === (S && S.mode));
-    return found ? found.label : String((S && S.mode) || "—");
+    const on = [];
+    if (S && S.daily) on.push("main du jour");
+    if (S && S.arcade) on.push("arcade");
+    return "packs" + (on.length ? " + " + on.join(" + ") : " seuls");
   };
 
+  const isOn = (g) => g.fixed || !!S[g.key];
+
   function renderModes() {
-    if (!S || !S.modes) return;
+    if (!S) return;
     const grid = $("modeGrid");
-    grid.innerHTML = S.modes.map((m) =>
-      '<button class="mode' + (S.mode === m.id ? " on" : "") + '" data-mode="' + m.id +
-      '"><b>' + esc(m.label) + "</b><i>" + esc(MODE_DESC[m.id] || "") + "</i></button>"
+    grid.innerHTML = GAMES.map((g) =>
+      '<button class="mode' + (isOn(g) ? " on" : " off") + (g.fixed ? " fixed" : "") + (g.soon ? " soon" : "") +
+      '" data-game="' + g.id + '"' + (g.fixed ? ' data-fixed="1"' : "") + (g.soon ? ' data-soon="1"' : "") +
+      '><b>' + esc(g.label) + "</b><i>" + esc(g.desc) + "</i></button>"
     ).join("");
-    grid.querySelectorAll("[data-mode]").forEach((b) => {
+    grid.querySelectorAll("[data-game]").forEach((b) => {
+      if (b.dataset.fixed || b.dataset.soon) return;
       b.onclick = async () => {
-        const r = await api("/api/settings", { mode: b.dataset.mode });
+        const g = GAMES.find((x) => x.id === b.dataset.game);
+        const body = {};
+        body[g.key] = !S[g.key];
+        const r = await api("/api/settings", body);
         if (r.error) return toast(r.error);
         S = r;
         renderAll();
-        toast("Mode : " + (b.querySelector("b") || {}).textContent);
+        toast(g.label + " : " + (S[g.key] ? "activé" : "désactivé"));
       };
     });
   }
@@ -456,7 +470,7 @@
       const total = Math.max(60000, S.cycleMinutes * 60000);
       const left = Math.max(0, S.nextAt - (Date.now() + skew));
       title.textContent = "Prochaine passe dans " + clock(left);
-      sub.textContent = "cycle de " + S.cycleMinutes + " min · " + S.accounts.length + " compte(s) · mode " + modeLabel();
+      sub.textContent = "cycle de " + S.cycleMinutes + " min · " + S.accounts.length + " compte(s) · " + modeLabel();
       ringVal.textContent = clock(left);
       bar.style.strokeDashoffset = String(circ * (1 - Math.min(1, left / total)));
       return;
