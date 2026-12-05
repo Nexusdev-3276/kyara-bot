@@ -114,6 +114,7 @@ function publicState() {
       error: a.error,
       lastAt: a.lastAt,
       nextFreeAt: a.nextFreeAt,
+      totals: a.totals || null,
       snapshot: a.snapshot,
     })),
   };
@@ -206,6 +207,14 @@ async function runAccount(acc, index) {
     acc.lastAt = Date.now();
     const nf = acc.snapshot && acc.snapshot.nextFreeAt ? Date.parse(acc.snapshot.nextFreeAt) : 0;
     acc.nextFreeAt = nf > Date.now() ? nf : null;
+    // Cumul depuis le demarrage du serveur : la derniere passe seule affiche 0
+    // quand aucun pack n'etait disponible, ce qui donne l'impression d'un bug.
+    const lr = (acc.snapshot && acc.snapshot.lastRun) || {};
+    const tot = acc.totals || (acc.totals = { boosters: 0, cards: 0, news: 0, passes: 0 });
+    tot.boosters += Number(lr.boosters || 0);
+    tot.cards += Number(lr.cards || 0);
+    tot.news += Number(lr.news || 0);
+    tot.passes += 1;
     return { ok: true, wait };
   } catch (e) {
     acc.status = "erreur";

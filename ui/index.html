@@ -396,6 +396,7 @@
 
   function card(acc, i) {
     const lr = (acc.snapshot && acc.snapshot.lastRun) || {};
+    const tot = acc.totals || {};
     const arc = lr.arcade || null;
     const daily = lr.daily || null;
     const st = acc.status || "attente";
@@ -419,7 +420,7 @@
       '<div class="stats">' +
       '<div class="stat"><span>Tickets</span><b>' + tickets + "</b><i>" + daySub + "</i></div>" +
       '<div class="stat"><span>Main du jour</span>' + dailyHTML + "<i>" + dailySub + "</i></div>" +
-      '<div class="stat"><span>Boosters</span><b>' + num(lr.boosters || 0) + "</b><i>" + num(lr.cards || 0) + " cartes · +" + num(lr.news || 0) + " neuves</i></div>" +
+      '<div class="stat"><span>Boosters</span><b>' + num(tot.boosters || 0) + "</b><i>" + num(tot.cards || 0) + " cartes · " + num(tot.news || 0) + " nouvelles</i></div>" +
       '<div class="stat"><span>Chakra</span><b>' + num(acc.snapshot && acc.snapshot.chakra) + "</b><i>packs gratuits " + num(acc.snapshot && acc.snapshot.freePacks) + "</i></div>" +
       '<div class="stat" style="grid-column:1/-1"><span>Prochain pack gratuit</span>' + next + "<i>" + (acc.error ? esc(acc.error) : "auto toutes les 5 min côté site") + "</i></div>" +
       "</div>" +
