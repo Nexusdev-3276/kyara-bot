@@ -487,7 +487,74 @@ async function sellDuplicates() {
   }
 }
 
+/* ---------------------------- Arcade (tickets) ---------------------------- */
+
+// L’arcade donne des tickets (2 par etoile, 60/jour) et sa boutique les
+// echange contre des boosters / packs dores / packs d’arcade. Les jeux
+// eux-memes passent par le serveur temps reel (table Colyseus) : on ne les
+// rejoue pas, mais on convertit les tickets deja gagnes en boosters gratuits.
+const ARCADE_ENABLED = String(process.env.ARCADE || "true") !== "false";
+const ARCADE_LOT_ORDER = ["boosters-5", "dores-3", "legendaire", "seal-mythique"];
+
+async function runArcade() {
+  if (!ARCADE_ENABLED) return null;
+
+  let status = null;
+  try {
+    status = await api("/api/play/arcade");
+  } catch (e) {
+    log("Arcade: etat indisponible -", e.message);
+    return null;
+  }
+  if (!status || status.enabled === false) return null;
+  if (status.blocked) {
+    log(`Arcade bloquee (${status.blocked}).`);
+    return null;
+  }
+
+  const before = Number(status.balance || 0);
+  let tickets = before;
+  const lots = new Map((status.lots || []).map((l) => [l.id, l]));
+  const bought = [];
+
+  for (const id of ARCADE_LOT_ORDER) {
+    const lot = lots.get(id);
+    if (!lot) continue;
+    const price = Number(lot.price || 0);
+    if (!(price > 0)) continue;
+
+    let guard = 0;
+    while (Number(lot.left || 0) > 0 && tickets >= price && guard < 5) {
+      guard++;
+      try {
+        const res = await api("/api/play/arcade/buy", { method: "POST", body: { lot: id } });
+        const st = (res && res.status) || {};
+        tickets = Number(st.balance ?? tickets - price);
+        const updated = (st.lots || []).find((l) => l.id === id);
+        if (updated) lot.left = updated.left;
+        else lot.left = Math.max(0, Number(lot.left || 1) - 1);
+        const what = lot.kind === "pack" ? `pack ${lot.pack}` : lot.kind === "golden" ? `${lot.count} dore(s)` : `${lot.count} booster(s)`;
+        bought.push(`${id} (-${price} tickets, ${what})`);
+        await sleep(1200);
+      } catch (e) {
+        log(`Arcade: achat ${id} refuse -`, e.message);
+        break;
+      }
+    }
+  }
+
+  const daily = `${Number(status.today || 0)}/${Number(status.dayCap || 0)}`;
+  if (bought.length) {
+    log(`Arcade: ${bought.join(" + ")} | tickets ${before} -> ${tickets} | jour ${daily}`);
+  } else {
+    log(`Arcade: rien a acheter (tickets ${before}, jour ${daily}).`);
+  }
+
+  return { before, after: tickets, bought };
+}
+
 /* ---------------------------- Boucle ---------------------------- */
+
 
 let lastFarmLog = "";
 let me = null;
@@ -621,6 +688,12 @@ async function tick() {
     await runQuests();
   } catch (e) {
     log("Quetes: echec", e.message);
+  }
+
+  try {
+    await runArcade();
+  } catch (e) {
+    log("Arcade: echec", e.message);
   }
 
   if (openedBatches === 0) {
