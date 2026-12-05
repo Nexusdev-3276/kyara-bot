@@ -137,6 +137,26 @@
   .line.hl{color:#c4b5fd}
   .line.arc{color:#a5f3fc}
 
+  .modes{margin-bottom:18px;padding:16px 18px}
+  .modeshead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+  .modeshead b{font-size:13.5px;letter-spacing:.02em}
+  .modeshead span{font-size:12px;color:var(--muted2)}
+  .modegrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(152px,1fr));gap:10px}
+  .mode{
+    position:relative;text-align:left;border:1px solid var(--line);background:rgba(255,255,255,.03);
+    border-radius:14px;padding:12px 15px;cursor:pointer;color:var(--text);font:inherit;
+    transition:transform .16s,background .2s,border-color .2s,box-shadow .2s;
+  }
+  .mode b{display:block;font-size:13.5px;font-weight:700}
+  .mode i{display:block;font-style:normal;font-size:11.5px;color:var(--muted2);margin-top:3px;line-height:1.35}
+  .mode:hover{background:rgba(255,255,255,.06);transform:translateY(-1px)}
+  .mode.on{
+    border-color:rgba(139,92,246,.6);
+    background:linear-gradient(140deg,rgba(139,92,246,.22),rgba(34,211,238,.09));
+    box-shadow:0 14px 34px -26px rgba(139,92,246,.95);
+  }
+  .mode.on b{color:#efeaff}
+  .mode.on::after{content:"✓";position:absolute;top:10px;right:13px;color:#c4b5fd;font-weight:800}
   .cfg{margin-top:18px;padding:16px 18px}
   .cfg summary{cursor:pointer;font-weight:700;font-size:13.5px;letter-spacing:.02em;list-style:none}
   .cfg summary::-webkit-details-marker{display:none}
@@ -220,14 +240,17 @@
       </div>
     </div>
 
+    <div class="card modes">
+      <div class="modeshead"><b>Mode de jeu</b><span id="modeHint">ce que le bot fait à chaque passe</span></div>
+      <div class="modegrid" id="modeGrid"></div>
+    </div>
+
     <div class="grid" id="accounts"></div>
 
     <details class="card cfg">
       <summary>Réglages et comptes</summary>
       <div class="cfgrow">
         <label>Cycle <input type="number" id="cycle" min="1" max="720" step="1" value="30"> min</label>
-        <label class="switch"><input type="checkbox" id="tgDaily" checked><span></span>Main du jour</label>
-        <label class="switch"><input type="checkbox" id="tgArcade" checked><span></span>Arcade</label>
         <button class="btn ghost" id="btnSaveCfg">Enregistrer</button>
       </div>
       <div class="accounts-edit" id="accEdit"></div>
@@ -276,6 +299,36 @@
   const hhmm = (t) => (t ? new Date(t).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "—");
   const num = (v) => (v == null ? "—" : new Intl.NumberFormat("fr-FR").format(v));
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  const MODE_DESC = {
+    complet: "packs + main du jour + arcade",
+    "main-du-jour": "packs + main du jour (tickets)",
+    arcade: "packs + achats arcade",
+    packs: "packs gratuits seulement",
+  };
+
+  const modeLabel = () => {
+    const found = ((S && S.modes) || []).find((m) => m.id === (S && S.mode));
+    return found ? found.label : String((S && S.mode) || "—");
+  };
+
+  function renderModes() {
+    if (!S || !S.modes) return;
+    const grid = $("modeGrid");
+    grid.innerHTML = S.modes.map((m) =>
+      '<button class="mode' + (S.mode === m.id ? " on" : "") + '" data-mode="' + m.id +
+      '"><b>' + esc(m.label) + "</b><i>" + esc(MODE_DESC[m.id] || "") + "</i></button>"
+    ).join("");
+    grid.querySelectorAll("[data-mode]").forEach((b) => {
+      b.onclick = async () => {
+        const r = await api("/api/settings", { mode: b.dataset.mode });
+        if (r.error) return toast(r.error);
+        S = r;
+        renderAll();
+        toast("Mode : " + (b.querySelector("b") || {}).textContent);
+      };
+    });
+  }
 
   function addLog(line) {
     const key = line.at + "-" + line.text;
@@ -384,8 +437,6 @@
     $("stAcc").textContent = S.accounts.length;
     $("stCycle").textContent = S.cycleMinutes;
     if (document.activeElement !== $("cycle")) $("cycle").value = S.cycleMinutes;
-    $("tgDaily").checked = !!S.daily;
-    $("tgArcade").checked = !!S.arcade;
   }
 
   function renderBanner() {
@@ -405,7 +456,7 @@
       const total = Math.max(60000, S.cycleMinutes * 60000);
       const left = Math.max(0, S.nextAt - (Date.now() + skew));
       title.textContent = "Prochaine passe dans " + clock(left);
-      sub.textContent = "cycle de " + S.cycleMinutes + " min · " + S.accounts.length + " compte(s) · main du jour " + (S.daily ? "activée" : "off") + " · arcade " + (S.arcade ? "activée" : "off");
+      sub.textContent = "cycle de " + S.cycleMinutes + " min · " + S.accounts.length + " compte(s) · mode " + modeLabel();
       ringVal.textContent = clock(left);
       bar.style.strokeDashoffset = String(circ * (1 - Math.min(1, left / total)));
       return;
@@ -454,6 +505,7 @@
   function renderAll() {
     renderHead();
     renderBanner();
+    renderModes();
     renderAccounts();
     renderAccountsEditor();
   }
@@ -464,8 +516,6 @@
   $("btnSaveCfg").onclick = async () => {
     const r = await api("/api/settings", {
       cycleMinutes: Number($("cycle").value),
-      daily: $("tgDaily").checked,
-      arcade: $("tgArcade").checked,
     });
     if (r.error) return toast(r.error);
     S = r;

@@ -38,6 +38,22 @@ const state = {
   startedAt: Date.now(),
 };
 
+// Modes de jeu proposes dans l'interface. Chacun combine les briques du bot
+// (la boucle ouvre toujours les packs gratuits, c'est la base inoffensive).
+const MODES = {
+  complet: { daily: true, arcade: true, label: "Complet" },
+  "main-du-jour": { daily: true, arcade: false, label: "Packs + main du jour" },
+  arcade: { daily: false, arcade: true, label: "Packs + arcade" },
+  packs: { daily: false, arcade: false, label: "Packs seuls" },
+};
+
+function currentMode() {
+  if (state.daily && state.arcade) return "complet";
+  if (state.daily) return "main-du-jour";
+  if (state.arcade) return "arcade";
+  return "packs";
+}
+
 const logs = [];
 const MAX_LOGS = 600;
 const clients = new Set();
@@ -66,6 +82,8 @@ function publicState() {
     cycleMinutes: state.cycleMinutes,
     daily: state.daily,
     arcade: state.arcade,
+    mode: currentMode(),
+    modes: Object.entries(MODES).map(([id, m]) => ({ id, label: m.label })),
     nextAt: state.nextAt,
     lastPassAt: state.lastPassAt,
     pass: state.pass,
@@ -320,11 +338,19 @@ const server = http.createServer(async (req, res) => {
     if (Number.isFinite(body.cycleMinutes)) {
       state.cycleMinutes = Math.max(1, Math.min(720, Math.round(body.cycleMinutes)));
     }
+    let modeChanged = false;
+    if (typeof body.mode === "string" && MODES[body.mode]) {
+      const m = MODES[body.mode];
+      modeChanged = m.daily !== state.daily || m.arcade !== state.arcade;
+      state.daily = m.daily;
+      state.arcade = m.arcade;
+    }
     if (typeof body.daily === "boolean") state.daily = body.daily;
     if (typeof body.arcade === "boolean") state.arcade = body.arcade;
     applySettingsToBot();
     if (state.running && state.nextAt) scheduleNext();
-    pushLog(`Reglages : cycle ${state.cycleMinutes} min, main du jour ${state.daily ? "on" : "off"}, arcade ${state.arcade ? "on" : "off"}.`, "info");
+    if (modeChanged) pushLog(`Mode de jeu : ${MODES[currentMode()].label}.`, "info");
+    else pushLog(`Reglages : cycle ${state.cycleMinutes} min, main du jour ${state.daily ? "on" : "off"}, arcade ${state.arcade ? "on" : "off"}.`, "info");
     broadcastState();
     return json(res, 200, publicState());
   }
