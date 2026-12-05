@@ -194,6 +194,8 @@ function active(p, t) {
   return !p.schedule || (t >= p.schedule[0] && t < p.schedule[1]);
 }
 
+const SKIP_GRANTS = new Set();
+const BAD_PACKS = new Set();
 let catalog = null;
 let catalogAt = 0;
 
@@ -219,7 +221,7 @@ function buildPlan(cat, me, packState) {
   const limits = (packState && packState.limits) || {};
   const grants = (me && me.grants) || {};
   const pool = Number((me && me.freePacks) || 0) + Number((me && me.bonusPacks) || 0);
-  const eligible = cat.filter((p) => p.usesFreePacks && active(p, t) && !p.grantOnly);
+  const eligible = cat.filter((p) => p.usesFreePacks && active(p, t) && !p.grantOnly && !BAD_PACKS.has(p.id));
   const primary = eligible.find((p) => p.id === "all") || eligible[0] || null;
 
   const days = [], gifts = [], poolItems = [];
@@ -259,7 +261,10 @@ function buildPlan(cat, me, packState) {
     if (g <= 0 || cat.some((p) => p.id === id)) continue;
     const left = limits[id] && Number.isFinite(limits[id].left) ? limits[id].left : null;
     const c = left !== null ? Math.min(g, left) : g;
-    if (c > 0) gifts.push({ id, name: id, count: Math.min(c, 10), kind: "don" });
+    if (c > 0 && !SKIP_GRANTS.has(id)) {
+      SKIP_GRANTS.add(id);
+      log(`Don ignore: ${id} (pas un booster ouvrable).`);
+    }
   }
 
   return days.concat(gifts, poolItems);
@@ -601,6 +606,7 @@ async function tick() {
           log("Session invalide (401). Le token a expire : recupere un nouveau kyara_token.");
           return 5 * 60 * 1000;
         }
+        if (/inconnu|unknown/i.test(String(e.message))) BAD_PACKS.add(item.id);
         log(`Echec ${item.name} x${count}:`, e.message);
       }
 
